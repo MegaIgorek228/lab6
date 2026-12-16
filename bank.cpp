@@ -49,67 +49,71 @@ bool SearchByMinBalance::matches(const Account& account) const {
     return account.get_balance() >= min_balance_;
 }
 
-bool BankCommands::add_client(int id, const std::string& name) {
-    if (id <= 0 || name.empty()) { return false; }
-    return data_.clients_.emplace(id, Client{id, name}).second;
+void BankCommands::add_client(int id, const std::string& name) {
+    if (id <= 0 || name.empty()) { throw std::invalid_argument("Некорректный ID или пустое имя"); }
+    if (!data_.clients_.emplace(id, Client{id, name}).second) {
+        throw std::invalid_argument("Запись с таким ID уже есть");
+    }
 }
 
-bool BankCommands::update_client(int id, const std::string& name) {
+void BankCommands::update_client(int id, const std::string& name) {
     auto it = data_.clients_.find(id);
-    if (it == data_.clients_.end() || name.empty()) { return false; }
+    if (it == data_.clients_.end() || name.empty()) { throw std::invalid_argument("Клиент не найден или имя пустое"); }
     it->second.name = name;
-    return true;
 }
 
-bool BankCommands::delete_client(int id) {
+void BankCommands::delete_client(int id) {
     const bool has_accounts = std::any_of(data_.accounts_.begin(), data_.accounts_.end(),
         [id](const auto& entry) { return entry.second->get_client_id() == id; });
-    return !has_accounts && data_.clients_.erase(id) != 0;
+    if (has_accounts) throw std::invalid_argument("У клиента есть счета");
+    if (!data_.clients_.erase(id)) throw std::invalid_argument("Клиент не найден");
 }
 
-bool BankCommands::add_account(std::unique_ptr<Account> account) {
-    if (!account || !data_.clients_.contains(account->get_client_id())) return false;
+void BankCommands::add_account(std::unique_ptr<Account> account) {
+    if (!account || !data_.clients_.contains(account->get_client_id())) throw std::invalid_argument("Проверьте счёт и ID клиента");
     const int id = account->get_id();
-    return data_.accounts_.emplace(id, std::move(account)).second;
+    if (!data_.accounts_.emplace(id, std::move(account)).second) {
+        throw std::invalid_argument("Запись с таким ID уже есть");
+    }
 }
 
-bool BankCommands::update_balance(int id, double balance) {
+void BankCommands::update_balance(int id, double balance) {
     auto it = data_.accounts_.find(id);
-    if (it == data_.accounts_.end() || !std::isfinite(balance)) return false;
+    if (it == data_.accounts_.end() || !std::isfinite(balance)) throw std::invalid_argument("Счёт не найден или баланс некорректен");
     it->second->set_balance(balance);
-    return true;
 }
 
-bool BankCommands::delete_account(int id) {
-    if (!data_.accounts_.erase(id)) return false;
+void BankCommands::delete_account(int id) {
+    if (!data_.accounts_.erase(id)) throw std::invalid_argument("Счёт не найден");
     std::erase_if(data_.transactions_, [id](const auto& entry) {
         return entry.second.account_id == id;
     });
-    return true;
 }
 
-bool BankCommands::add_transaction(const Transaction& transaction) {
+void BankCommands::add_transaction(const Transaction& transaction) {
     if (transaction.id <= 0 || !data_.accounts_.contains(transaction.account_id)
-        || !std::isfinite(transaction.amount) || transaction.date.empty()) { return false; }
-    return data_.transactions_.emplace(transaction.id, transaction).second;
+        || !std::isfinite(transaction.amount) || transaction.date.empty()) { throw std::invalid_argument("Проверьте данные транзакции и ID счёта"); }
+    if (!data_.transactions_.emplace(transaction.id, transaction).second) {
+        throw std::invalid_argument("Запись с таким ID уже есть");
+    }
 }
 
-bool BankCommands::update_transaction(const Transaction& transaction) {
+void BankCommands::update_transaction(const Transaction& transaction) {
     auto it = data_.transactions_.find(transaction.id);
     if (it == data_.transactions_.end() || !data_.accounts_.contains(transaction.account_id)
-        || !std::isfinite(transaction.amount) || transaction.date.empty()) { return false; }
+        || !std::isfinite(transaction.amount) || transaction.date.empty()) { throw std::invalid_argument("Проверьте ID и данные транзакции"); }
     it->second = transaction;
-    return true;
 }
 
-bool BankCommands::delete_transaction(int id) { return data_.transactions_.erase(id) != 0; }
+void BankCommands::delete_transaction(int id) {
+    if (!data_.transactions_.erase(id)) throw std::invalid_argument("Транзакция не найдена");
+}
 
-std::size_t BankCommands::delete_accounts(const SearchCriteria& criteria) {
+void BankCommands::delete_accounts(const SearchCriteria& criteria) {
     const auto selected = BankQueries(data_).find_accounts(criteria);
     for (const Account* account : selected) {
         delete_account(account->get_id());
     }
-    return selected.size();
 }
 
 const Client* BankQueries::find_client(int id) const {
@@ -160,3 +164,4 @@ std::vector<const Account*> BankQueries::top_accounts(std::size_t count) const {
     result.resize(std::min(count, result.size()));
     return result;
 }
+

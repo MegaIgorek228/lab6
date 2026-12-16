@@ -2,7 +2,7 @@
 #include "registry.hpp"
 
 #include <gtest/gtest.h>
-#include <limits>
+#include <stdexcept>
 #include <sstream>
 
 namespace {
@@ -24,11 +24,11 @@ TEST(BankTest, ClientCrud) {
     BankData data;
     BankCommands commands(data);
     const BankQueries queries(data);
-    ASSERT_TRUE(commands.add_client(1, "Иван"));
+    commands.add_client(1, "Иван");
     EXPECT_EQ(queries.find_client(1)->name, "Иван");
-    ASSERT_TRUE(commands.update_client(1, "Иван Петров"));
+    commands.update_client(1, "Иван Петров");
     EXPECT_EQ(queries.find_client(1)->name, "Иван Петров");
-    EXPECT_TRUE(commands.delete_client(1));
+    commands.delete_client(1);
     EXPECT_EQ(queries.find_client(1), nullptr);
 }
 
@@ -36,7 +36,7 @@ TEST(BankTest, ClientWithAccountsCannotBeDeleted) {
     auto data = make_bank();
     BankCommands commands(data);
     const BankQueries queries(data);
-    EXPECT_FALSE(commands.delete_client(1));
+    EXPECT_THROW(commands.delete_client(1), std::invalid_argument);
     EXPECT_NE(queries.find_client(1), nullptr);
 }
 
@@ -46,9 +46,9 @@ TEST(BankTest, AccountCrud) {
     const BankQueries queries(data);
     ASSERT_NE(queries.find_account(1), nullptr);
     EXPECT_EQ(queries.find_account(1)->get_client_id(), 1);
-    ASSERT_TRUE(commands.update_balance(1, 1500));
+    commands.update_balance(1, 1500);
     EXPECT_DOUBLE_EQ(queries.find_account(1)->get_balance(), 1500);
-    EXPECT_TRUE(commands.delete_account(1));
+    commands.delete_account(1);
     EXPECT_EQ(queries.find_account(1), nullptr);
 }
 
@@ -56,9 +56,9 @@ TEST(BankTest, AccountRequiresExistingClientAndUniqueId) {
     auto data = make_bank();
     BankCommands commands(data);
     const BankQueries queries(data);
-    EXPECT_FALSE(commands.add_account(std::make_unique<CurrentAccount>(7, 0, 99)));
-    EXPECT_FALSE(commands.add_account(std::make_unique<CurrentAccount>(1, 0, 1)));
-    EXPECT_FALSE(commands.add_account(nullptr));
+    EXPECT_THROW(commands.add_account(std::make_unique<CurrentAccount>(7, 0, 99)), std::invalid_argument);
+    EXPECT_THROW(commands.add_account(std::make_unique<CurrentAccount>(1, 0, 1)), std::invalid_argument);
+    EXPECT_THROW(commands.add_account(nullptr), std::invalid_argument);
     EXPECT_EQ(queries.all_accounts().size(), 3U);
 }
 
@@ -111,12 +111,12 @@ TEST(BankTest, TransactionCrud) {
     auto data = make_bank();
     BankCommands commands(data);
     const BankQueries queries(data);
-    ASSERT_TRUE(commands.add_transaction({1, 1, 100, "2026-12-07"}));
+    commands.add_transaction({1, 1, 100, "2026-12-07"});
     EXPECT_DOUBLE_EQ(queries.find_transaction(1)->amount, 100);
-    ASSERT_TRUE(commands.update_transaction({1, 2, -50, "2026-12-08"}));
+    commands.update_transaction({1, 2, -50, "2026-12-08"});
     EXPECT_EQ(queries.find_transaction(1)->account_id, 2);
     EXPECT_DOUBLE_EQ(queries.find_transaction(1)->amount, -50);
-    EXPECT_TRUE(commands.delete_transaction(1));
+    commands.delete_transaction(1);
     EXPECT_EQ(queries.find_transaction(1), nullptr);
 }
 
@@ -125,7 +125,10 @@ TEST(BankTest, DeletesByPolymorphicCriterion) {
     BankCommands commands(data);
     const BankQueries queries(data);
     commands.add_transaction({1, 2, 100, "date"});
-    EXPECT_EQ(commands.delete_accounts(SearchByMinBalance(1000)), 2U);
+    const SearchByMinBalance filter(1000);
+    EXPECT_EQ(queries.count_accounts(filter), 2U);
+    commands.delete_accounts(filter);
+    EXPECT_EQ(queries.count_accounts(filter), 0U);
     ASSERT_EQ(queries.all_accounts().size(), 1U);
     EXPECT_EQ(queries.all_accounts()[0]->get_id(), 3);
     EXPECT_EQ(queries.find_transaction(1), nullptr);
@@ -141,3 +144,4 @@ TEST(RegistryTest, ReadsRegisteredCriteria) {
     EXPECT_TRUE(type->matches(account));
     EXPECT_TRUE(balance->matches(account));
 }
+

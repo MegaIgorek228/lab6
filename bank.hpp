@@ -91,17 +91,17 @@ class BankData {
 class BankCommands {
 public:
     explicit BankCommands(BankData& data) : data_(data) {}
-    bool add_client(int id, const std::string& name);
-    bool update_client(int id, const std::string& name);
-    bool delete_client(int id);
-    bool add_account(std::unique_ptr<Account> account);
-    bool update_balance(int id, double balance);
-    bool delete_account(int id);
+    void add_client(int id, const std::string& name);
+    void update_client(int id, const std::string& name);
+    void delete_client(int id);
+    void add_account(std::unique_ptr<Account> account);
+    void update_balance(int id, double balance);
+    void delete_account(int id);
     // Транзакции — записи журнала; CRUD журнала не пересчитывает баланс.
-    bool add_transaction(const Transaction& transaction);
-    bool update_transaction(const Transaction& transaction);
-    bool delete_transaction(int id);
-    std::size_t delete_accounts(const SearchCriteria& criteria);
+    void add_transaction(const Transaction& transaction);
+    void update_transaction(const Transaction& transaction);
+    void delete_transaction(int id);
+    void delete_accounts(const SearchCriteria& criteria);
 
 private:
     BankData& data_;
@@ -122,3 +122,4 @@ public:
 private:
     const BankData& data_;
 };
+
