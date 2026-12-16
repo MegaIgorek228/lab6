@@ -80,19 +80,17 @@ private:
     double min_balance_;
 };
 
-// Shared in-memory state. Commands write it; queries only observe it.
 class BankData {
     friend class BankCommands;
     friend class BankQueries;
     std::map<int, Client> clients_;
-    std::vector<std::unique_ptr<Account>> accounts_;
+    std::map<int, std::unique_ptr<Account>> accounts_;
     std::map<int, Transaction> transactions_;
 };
 
 class BankCommands {
 public:
     explicit BankCommands(BankData& data) : data_(data) {}
-    // Commands change data; BankQueries exposes read-only operations.
     bool add_client(int id, const std::string& name);
     bool update_client(int id, const std::string& name);
     bool delete_client(int id);
@@ -106,7 +104,7 @@ public:
     std::size_t delete_accounts(const SearchCriteria& criteria);
 
 private:
-    BankData& data_; // State must outlive the service.
+    BankData& data_;
 };
 
 class BankQueries {
@@ -115,8 +113,6 @@ public:
     const Client* find_client(int id) const;
     const Account* find_account(int id) const;
     const Transaction* find_transaction(int id) const;
-    const std::map<int, Client>& clients() const;
-    const std::map<int, Transaction>& transactions() const;
     std::vector<const Account*> find_accounts(const SearchCriteria& criteria) const;
     std::vector<const Account*> all_accounts() const;
     std::size_t count_accounts(const SearchCriteria& criteria) const;

@@ -30,9 +30,9 @@ std::string read_name() {
     return name;
 }
 
-Transaction read_transaction() {
+Transaction read_transaction(int id) {
     Transaction transaction;
-    transaction.id = read_id("ID транзакции: ");
+    transaction.id = id;
     transaction.account_id = read_id("ID счёта: ");
     transaction.amount = read_amount("Сумма: ");
     std::cout << "Дата: ";
@@ -66,100 +66,50 @@ std::unique_ptr<SearchCriteria> read_criteria(const Registry& registry) {
     return it->second(std::cin, std::cout);
 }
 
-void print_menu() {
-    std::cout << "\n=== БАНК, ВАРИАНТ 19 ===\n"
-              << "1. Добавить клиента\n2. Найти клиента\n3. Изменить имя клиента\n"
-              << "4. Удалить клиента\n5. Показать клиентов\n"
-              << "6. Открыть счёт\n7. Найти счёт\n8. Изменить баланс\n"
-              << "9. Удалить счёт\n10. Показать счета\n"
-              << "11. Добавить транзакцию\n12. Найти транзакцию\n13. Изменить транзакцию\n"
-              << "14. Удалить транзакцию\n15. Показать транзакции\n"
-              << "16. Выбрать счета по критерию\n17. Посчитать счета по критерию\n"
-              << "18. Общий баланс\n19. Топ-N по балансу\n20. Удалить счета по критерию\n"
-              << "0. Выход\nВыбор: ";
-}
+void edit_record(int action, BankCommands& commands, const BankQueries& queries,
+                 const Registry& registry) {
+    const int table = read_id("1. Клиент  2. Счёт  3. Транзакция\nТаблица: ");
+    if (table > 3) throw std::invalid_argument("Нет такой таблицы");
+    const int id = read_id("ID записи: ");
 
-void run_command(int choice, BankCommands& commands, const BankQueries& queries, const Registry& registry) {
-    switch (choice) {
-    case 1: {
-        const int id = read_id("ID клиента: ");
-        print_result(commands.add_client(id, read_name()));
-        break;
-    }
-    case 2: {
-        const auto* client = queries.find_client(read_id("ID клиента: "));
-        if (client) { std::cout << client->id << ' ' << client->name << '\n'; }
-        else { std::cout << "Клиент не найден.\n"; }
-        break;
-    }
-    case 3: {
-        const int id = read_id("ID клиента: ");
-        print_result(commands.update_client(id, read_name()));
-        break;
-    }
-    case 4: print_result(commands.delete_client(read_id("ID клиента: "))); break;
-    case 5:
-        for (const auto& [id, client] : queries.clients()) { std::cout << id << ' ' << client.name << '\n'; }
-        break;
-    case 6: {
-        std::cout << "Типы: ";
-        for (const auto& [name, factory] : registry.account_types) { std::cout << name << ' '; }
-        std::cout << "\nТип: ";
-        std::string type;
-        if (!(std::cin >> type)) { throw std::invalid_argument("Не введён тип"); }
-        const auto it = registry.account_types.find(type);
-        if (it == registry.account_types.end()) { throw std::invalid_argument("Неизвестный тип"); }
-        const int id = read_id("ID счёта: ");
-        const int client = read_id("ID клиента: ");
-        const double balance = read_amount("Баланс (долг — отрицательный): ");
-        print_result(commands.add_account(it->second(id, balance, client)));
-        break;
-    }
-    case 7: {
-        const auto* account = queries.find_account(read_id("ID счёта: "));
-        if (account) { account->print_info(std::cout); }
-        else { std::cout << "Счёт не найден.\n"; }
-        break;
-    }
-    case 8: {
-        const int id = read_id("ID счёта: ");
+    if (action == 2) {
+        if (table == 1) {
+            const auto* client = queries.find_client(id);
+            if (client) std::cout << client->id << ' ' << client->name << '\n';
+            else std::cout << "Клиент не найден\n";
+        } else if (table == 2) {
+            const auto* account = queries.find_account(id);
+            if (account) account->print_info(std::cout);
+            else std::cout << "Счёт не найден\n";
+        } else {
+            const auto* transaction = queries.find_transaction(id);
+            if (transaction) print_transaction(*transaction);
+            else std::cout << "Транзакция не найдена\n";
+        }
+    } else if (action == 4) {
+        if (table == 1) print_result(commands.delete_client(id));
+        if (table == 2) print_result(commands.delete_account(id));
+        if (table == 3) print_result(commands.delete_transaction(id));
+    } else if (table == 1) {
+        const auto name = read_name();
+        print_result(action == 1 ? commands.add_client(id, name)
+                                 : commands.update_client(id, name));
+    } else if (table == 3) {
+        const auto t = read_transaction(id);
+        print_result(action == 1 ? commands.add_transaction(t)
+                                 : commands.update_transaction(t));
+    } else if (action == 3) {
         print_result(commands.update_balance(id, read_amount("Новый баланс: ")));
-        break;
-    }
-    case 9: print_result(commands.delete_account(read_id("ID счёта: "))); break;
-    case 10: print_accounts(queries.all_accounts()); break;
-    case 11: print_result(commands.add_transaction(read_transaction())); break;
-    case 12: {
-        const auto* transaction = queries.find_transaction(read_id("ID транзакции: "));
-        if (transaction) { print_transaction(*transaction); }
-        else { std::cout << "Транзакция не найдена.\n"; }
-        break;
-    }
-    case 13: print_result(commands.update_transaction(read_transaction())); break;
-    case 14: print_result(commands.delete_transaction(read_id("ID транзакции: "))); break;
-    case 15:
-        for (const auto& [id, transaction] : queries.transactions()) { print_transaction(transaction); }
-        break;
-    case 16: print_accounts(queries.find_accounts(*read_criteria(registry))); break;
-    case 17: {
-        const auto criteria = read_criteria(registry);
-        std::cout << "Количество: " << queries.count_accounts(*criteria) << '\n';
-        break;
-    }
-    case 18: std::cout << "Общий баланс: " << queries.get_total_balance() << '\n'; break;
-    case 19: {
-        std::cout << "N: ";
-        int count = 0;
-        if (!(std::cin >> count) || count < 0) { throw std::invalid_argument("N должно быть неотрицательным"); }
-        print_accounts(queries.top_accounts(static_cast<std::size_t>(count)));
-        break;
-    }
-    case 20: {
-        const auto criteria = read_criteria(registry);
-        std::cout << "Удалено: " << commands.delete_accounts(*criteria) << '\n';
-        break;
-    }
-    default: std::cout << "Неизвестная команда.\n";
+    } else {
+        std::cout << "Тип счёта: ";
+        for (const auto& entry : registry.account_types) std::cout << entry.first << ' ';
+        std::string type;
+        std::cin >> type;
+        auto it = registry.account_types.find(type);
+        if (it == registry.account_types.end()) throw std::invalid_argument("Неизвестный тип");
+        const int client = read_id("ID клиента: ");
+        const double balance = read_amount("Баланс (долг отрицательный): ");
+        print_result(commands.add_account(it->second(id, balance, client)));
     }
 }
 
@@ -171,22 +121,33 @@ int main() {
     const BankQueries queries(data);
     const Registry registry = make_registry();
     std::cout << std::fixed << std::setprecision(2);
+
     while (true) {
-        print_menu();
-        int choice = 0;
-        if (!(std::cin >> choice)) {
-            if (std::cin.eof()) { break; }
-            std::cin.clear();
-            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-            std::cout << "Введите номер команды.\n";
-            continue;
-        }
-        if (choice == 0) { break; }
+        std::cout << "\n1. Создать запись\n2. Найти запись\n3. Изменить запись\n"
+                     "4. Удалить запись\n5. Выбрать счета по условию\n"
+                     "6. Посчитать счета по условию\n7. Общий баланс\n"
+                     "8. Топ-N по балансу\n9. Удалить счета по условию\n0. Выход\nВыбор: ";
         try {
-            run_command(choice, commands, queries, registry);
+            int action;
+            if (!(std::cin >> action)) throw std::invalid_argument("Введите номер");
+            if (action == 0) break;
+            if (action >= 1 && action <= 4) {
+                edit_record(action, commands, queries, registry);
+            } else if (action == 7) {
+                std::cout << "Общий баланс: " << queries.get_total_balance() << '\n';
+            } else if (action == 8) {
+                print_accounts(queries.top_accounts(read_id("N: ")));
+            } else if (action == 5 || action == 6 || action == 9) {
+                const auto filter = read_criteria(registry);
+                if (action == 5) print_accounts(queries.find_accounts(*filter));
+                if (action == 6) std::cout << "Количество: " << queries.count_accounts(*filter) << '\n';
+                if (action == 9) std::cout << "Удалено: " << commands.delete_accounts(*filter) << '\n';
+            } else {
+                std::cout << "Нет такой команды\n";
+            }
         } catch (const std::exception& error) {
+            if (std::cin.eof()) break;
             std::cout << error.what() << '\n';
-            if (std::cin.eof()) { break; }
             std::cin.clear();
             std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
         }

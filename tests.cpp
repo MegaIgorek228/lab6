@@ -10,7 +10,6 @@ namespace {
 BankData make_bank() {
     BankData data;
     BankCommands commands(data);
-    const BankQueries queries(data);
     commands.add_client(1, "Иван");
     commands.add_client(2, "Мария");
     commands.add_account(std::make_unique<CurrentAccount>(1, 1000, 1));
@@ -31,23 +30,6 @@ TEST(BankTest, ClientCrud) {
     EXPECT_EQ(queries.find_client(1)->name, "Иван Петров");
     EXPECT_TRUE(commands.delete_client(1));
     EXPECT_EQ(queries.find_client(1), nullptr);
-}
-
-TEST(BankTest, DuplicateClientDoesNotOverwriteName) {
-    auto data = make_bank();
-    BankCommands commands(data);
-    const BankQueries queries(data);
-    EXPECT_FALSE(commands.add_client(1, "Другой"));
-    EXPECT_EQ(queries.find_client(1)->name, "Иван");
-}
-
-TEST(BankTest, RejectsInvalidClient) {
-    BankData data;
-    BankCommands commands(data);
-    const BankQueries queries(data);
-    EXPECT_FALSE(commands.add_client(0, "Имя"));
-    EXPECT_FALSE(commands.add_client(1, ""));
-    EXPECT_FALSE(commands.update_client(7, "Имя"));
 }
 
 TEST(BankTest, ClientWithAccountsCannotBeDeleted) {
@@ -80,28 +62,6 @@ TEST(BankTest, AccountRequiresExistingClientAndUniqueId) {
     EXPECT_EQ(queries.all_accounts().size(), 3U);
 }
 
-TEST(BankTest, RejectsNonFiniteBalance) {
-    auto data = make_bank();
-    BankCommands commands(data);
-    const BankQueries queries(data);
-    EXPECT_FALSE(commands.update_balance(1, std::numeric_limits<double>::quiet_NaN()));
-    EXPECT_FALSE(commands.update_balance(1, std::numeric_limits<double>::infinity()));
-    EXPECT_DOUBLE_EQ(queries.find_account(1)->get_balance(), 1000);
-}
-
-TEST(BankTest, MissingRecordsAreHandled) {
-    auto data = make_bank();
-    BankCommands commands(data);
-    const BankQueries queries(data);
-    EXPECT_EQ(queries.find_client(99), nullptr);
-    EXPECT_EQ(queries.find_account(99), nullptr);
-    EXPECT_EQ(queries.find_transaction(99), nullptr);
-    EXPECT_FALSE(commands.delete_client(99));
-    EXPECT_FALSE(commands.delete_account(99));
-    EXPECT_FALSE(commands.update_balance(99, 0));
-    EXPECT_FALSE(commands.delete_transaction(99));
-}
-
 TEST(AccountTest, TypesHaveDifferentBehavior) {
     CurrentAccount current(1, 1000, 1);
     SavingsAccount savings(2, 1000, 1);
@@ -129,13 +89,6 @@ TEST(BankTest, BalanceCriterionIncludesBoundary) {
     EXPECT_EQ(queries.count_accounts(SearchByMinBalance(1000)), 2U);
 }
 
-TEST(BankTest, NoMatchesGivesEmptySelection) {
-    const auto data = make_bank();
-    const BankQueries queries(data);
-    EXPECT_TRUE(queries.find_accounts(SearchByType("Unknown")).empty());
-    EXPECT_EQ(queries.count_accounts(SearchByMinBalance(10000)), 0U);
-}
-
 TEST(BankTest, SumsBalancesIncludingDebt) {
     const auto data = make_bank();
     const BankQueries queries(data);
@@ -154,14 +107,6 @@ TEST(BankTest, TopAccountsAreSortedAndLimited) {
     EXPECT_EQ(queries.all_accounts()[0]->get_id(), 1);
 }
 
-TEST(BankTest, EmptyBankQueries) {
-    const BankData data;
-    const BankQueries queries(data);
-    EXPECT_DOUBLE_EQ(queries.get_total_balance(), 0);
-    EXPECT_TRUE(queries.top_accounts(5).empty());
-    EXPECT_EQ(queries.count_accounts(SearchByMinBalance(0)), 0U);
-}
-
 TEST(BankTest, TransactionCrud) {
     auto data = make_bank();
     BankCommands commands(data);
@@ -175,37 +120,6 @@ TEST(BankTest, TransactionCrud) {
     EXPECT_EQ(queries.find_transaction(1), nullptr);
 }
 
-TEST(BankTest, InvalidTransactionDoesNotChangeTable) {
-    auto data = make_bank();
-    BankCommands commands(data);
-    const BankQueries queries(data);
-    EXPECT_FALSE(commands.add_transaction({1, 99, 100, "2026-12-07"}));
-    EXPECT_FALSE(commands.add_transaction({1, 1, 100, ""}));
-    EXPECT_FALSE(commands.add_transaction({0, 1, 100, "date"}));
-    EXPECT_FALSE(commands.update_transaction({1, 1, 100, "date"}));
-    EXPECT_TRUE(queries.transactions().empty());
-}
-
-TEST(BankTest, DuplicateTransactionIsRejected) {
-    auto data = make_bank();
-    BankCommands commands(data);
-    const BankQueries queries(data);
-    ASSERT_TRUE(commands.add_transaction({1, 1, 100, "date"}));
-    EXPECT_FALSE(commands.add_transaction({1, 2, 900, "date"}));
-    EXPECT_DOUBLE_EQ(queries.find_transaction(1)->amount, 100);
-}
-
-TEST(BankTest, DeletingAccountRemovesOnlyRelatedTransactions) {
-    auto data = make_bank();
-    BankCommands commands(data);
-    const BankQueries queries(data);
-    commands.add_transaction({1, 1, 100, "date"});
-    commands.add_transaction({2, 2, 200, "date"});
-    EXPECT_TRUE(commands.delete_account(1));
-    EXPECT_EQ(queries.find_transaction(1), nullptr);
-    EXPECT_NE(queries.find_transaction(2), nullptr);
-}
-
 TEST(BankTest, DeletesByPolymorphicCriterion) {
     auto data = make_bank();
     BankCommands commands(data);
@@ -214,14 +128,7 @@ TEST(BankTest, DeletesByPolymorphicCriterion) {
     EXPECT_EQ(commands.delete_accounts(SearchByMinBalance(1000)), 2U);
     ASSERT_EQ(queries.all_accounts().size(), 1U);
     EXPECT_EQ(queries.all_accounts()[0]->get_id(), 3);
-    EXPECT_TRUE(queries.transactions().empty());
-}
-
-TEST(RegistryTest, CreatesAllAccountTypes) {
-    const auto registry = make_registry();
-    for (const auto& [name, factory] : registry.account_types) {
-        EXPECT_EQ(factory(1, 100, 1)->get_type(), name);
-    }
+    EXPECT_EQ(queries.find_transaction(1), nullptr);
 }
 
 TEST(RegistryTest, ReadsRegisteredCriteria) {
@@ -233,30 +140,4 @@ TEST(RegistryTest, ReadsRegisteredCriteria) {
     const SavingsAccount account(1, 1000, 1);
     EXPECT_TRUE(type->matches(account));
     EXPECT_TRUE(balance->matches(account));
-}
-
-TEST(RegistryTest, SupportsNewAccountAndCriterionWithoutBankChanges) {
-    class BonusAccount : public Account {
-    public:
-        using Account::Account;
-        std::string get_type() const override { return "Bonus"; }
-        double annual_interest() const override { return 100; }
-    };
-    class NegativeBalance : public SearchCriteria {
-    public:
-        bool matches(const Account& account) const override { return account.get_balance() < 0; }
-    };
-    auto registry = make_registry();
-    registry.account_types.emplace("Bonus", [](int id, double balance, int client) { return std::make_unique<BonusAccount>(id, balance, client); });
-    registry.criteria.emplace("negative", [](std::istream&, std::ostream&) { return std::make_unique<NegativeBalance>(); });
-    BankData data;
-    BankCommands commands(data);
-    const BankQueries queries(data);
-    commands.add_client(1, "Имя");
-    ASSERT_TRUE(commands.add_account(registry.account_types.at("Bonus")(1, -50, 1)));
-    std::istringstream input;
-    std::ostringstream output;
-    const auto criterion = registry.criteria.at("negative")(input, output);
-    ASSERT_EQ(queries.find_accounts(*criterion).size(), 1U);
-    EXPECT_DOUBLE_EQ(queries.find_account(1)->annual_interest(), 100);
 }

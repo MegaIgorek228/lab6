@@ -63,46 +63,40 @@ bool BankCommands::update_client(int id, const std::string& name) {
 
 bool BankCommands::delete_client(int id) {
     const bool has_accounts = std::any_of(data_.accounts_.begin(), data_.accounts_.end(),
-        [id](const std::unique_ptr<Account>& account) { return account->get_client_id() == id; });
+        [id](const auto& entry) { return entry.second->get_client_id() == id; });
     return !has_accounts && data_.clients_.erase(id) != 0;
 }
 
 bool BankCommands::add_account(std::unique_ptr<Account> account) {
-    if (!account || !BankQueries(data_).find_client(account->get_client_id()) || BankQueries(data_).find_account(account->get_id())) {
-        return false;
-    }
-    data_.accounts_.push_back(std::move(account));
-    return true;
+    if (!account || !data_.clients_.contains(account->get_client_id())) return false;
+    const int id = account->get_id();
+    return data_.accounts_.emplace(id, std::move(account)).second;
 }
 
 bool BankCommands::update_balance(int id, double balance) {
-    if (!std::isfinite(balance)) { return false; }
-    const auto it = std::find_if(data_.accounts_.begin(), data_.accounts_.end(),
-        [id](const std::unique_ptr<Account>& account) { return account->get_id() == id; });
-    if (it == data_.accounts_.end()) { return false; }
-    (*it)->set_balance(balance);
+    auto it = data_.accounts_.find(id);
+    if (it == data_.accounts_.end() || !std::isfinite(balance)) return false;
+    it->second->set_balance(balance);
     return true;
 }
 
 bool BankCommands::delete_account(int id) {
-    const auto it = std::find_if(data_.accounts_.begin(), data_.accounts_.end(),
-        [id](const std::unique_ptr<Account>& account) { return account->get_id() == id; });
-    if (it == data_.accounts_.end()) { return false; }
-    // Удаляем связанные записи, чтобы не оставить транзакции без счёта.
-    std::erase_if(data_.transactions_, [id](const auto& entry) { return entry.second.account_id == id; });
-    data_.accounts_.erase(it);
+    if (!data_.accounts_.erase(id)) return false;
+    std::erase_if(data_.transactions_, [id](const auto& entry) {
+        return entry.second.account_id == id;
+    });
     return true;
 }
 
 bool BankCommands::add_transaction(const Transaction& transaction) {
-    if (transaction.id <= 0 || !BankQueries(data_).find_account(transaction.account_id)
+    if (transaction.id <= 0 || !data_.accounts_.contains(transaction.account_id)
         || !std::isfinite(transaction.amount) || transaction.date.empty()) { return false; }
     return data_.transactions_.emplace(transaction.id, transaction).second;
 }
 
 bool BankCommands::update_transaction(const Transaction& transaction) {
     auto it = data_.transactions_.find(transaction.id);
-    if (it == data_.transactions_.end() || !BankQueries(data_).find_account(transaction.account_id)
+    if (it == data_.transactions_.end() || !data_.accounts_.contains(transaction.account_id)
         || !std::isfinite(transaction.amount) || transaction.date.empty()) { return false; }
     it->second = transaction;
     return true;
@@ -112,11 +106,10 @@ bool BankCommands::delete_transaction(int id) { return data_.transactions_.erase
 
 std::size_t BankCommands::delete_accounts(const SearchCriteria& criteria) {
     const auto selected = BankQueries(data_).find_accounts(criteria);
-    std::vector<int> ids;
-    std::transform(selected.begin(), selected.end(), std::back_inserter(ids),
-        [](const Account* account) { return account->get_id(); });
-    for (int id : ids) { delete_account(id); }
-    return ids.size();
+    for (const Account* account : selected) {
+        delete_account(account->get_id());
+    }
+    return selected.size();
 }
 
 const Client* BankQueries::find_client(int id) const {
@@ -125,9 +118,8 @@ const Client* BankQueries::find_client(int id) const {
 }
 
 const Account* BankQueries::find_account(int id) const {
-    const auto it = std::find_if(data_.accounts_.begin(), data_.accounts_.end(),
-        [id](const std::unique_ptr<Account>& account) { return account->get_id() == id; });
-    return it == data_.accounts_.end() ? nullptr : it->get();
+    auto it = data_.accounts_.find(id);
+    return it == data_.accounts_.end() ? nullptr : it->second.get();
 }
 
 const Transaction* BankQueries::find_transaction(int id) const {
@@ -135,8 +127,6 @@ const Transaction* BankQueries::find_transaction(int id) const {
     return it == data_.transactions_.end() ? nullptr : &it->second;
 }
 
-const std::map<int, Client>& BankQueries::clients() const { return data_.clients_; }
-const std::map<int, Transaction>& BankQueries::transactions() const { return data_.transactions_; }
 
 std::vector<const Account*> BankQueries::find_accounts(const SearchCriteria& criteria) const {
     auto result = all_accounts();
@@ -147,18 +137,18 @@ std::vector<const Account*> BankQueries::find_accounts(const SearchCriteria& cri
 std::vector<const Account*> BankQueries::all_accounts() const {
     std::vector<const Account*> result;
     std::transform(data_.accounts_.begin(), data_.accounts_.end(), std::back_inserter(result),
-        [](const std::unique_ptr<Account>& account) { return account.get(); });
+        [](const auto& entry) { return entry.second.get(); });
     return result;
 }
 
 std::size_t BankQueries::count_accounts(const SearchCriteria& criteria) const {
     return static_cast<std::size_t>(std::count_if(data_.accounts_.begin(), data_.accounts_.end(),
-        [&criteria](const std::unique_ptr<Account>& account) { return criteria.matches(*account); }));
+        [&criteria](const auto& entry) { return criteria.matches(*entry.second); }));
 }
 
 double BankQueries::get_total_balance() const {
     return std::accumulate(data_.accounts_.begin(), data_.accounts_.end(), 0.0,
-        [](double sum, const std::unique_ptr<Account>& account) { return sum + account->get_balance(); });
+        [](double sum, const auto& entry) { return sum + entry.second->get_balance(); });
 }
 
 std::vector<const Account*> BankQueries::top_accounts(std::size_t count) const {
